@@ -51,29 +51,37 @@ export const accessTokenManager = {
 
 
     async verifyPrincipal(token: string): Promise<Principal> {
-        const secret = await jwtUtils.getJwtSecret()
-
-        try {
-            const decoded = await jwtUtils.decodeAndVerify<Principal>({
-                jwt: token,
-                key: secret,
-            })
-            assertNotNullOrUndefined(decoded.type, 'decoded.type')
-            await assertUserSession(decoded)
-            return decoded
-        }
-        catch (e) {
-            if (e instanceof ActivepiecesError) {
-                throw e
-            }
-            throw new ActivepiecesError({
-                code: ErrorCode.INVALID_BEARER_TOKEN,
-                params: {
-                    message: 'invalid access token or session expired',
-                },
-            })
-        }
+        const decoded = await decodePrincipal(token)
+        // Kept out of decodePrincipal's try/catch: this reads the database, and a
+        // database failure must not be reported as an invalid token, because the
+        // web app signs the user out on INVALID_BEARER_TOKEN.
+        await assertUserSession(decoded)
+        return decoded
     },
+}
+
+async function decodePrincipal(token: string): Promise<Principal> {
+    const secret = await jwtUtils.getJwtSecret()
+
+    try {
+        const decoded = await jwtUtils.decodeAndVerify<Principal>({
+            jwt: token,
+            key: secret,
+        })
+        assertNotNullOrUndefined(decoded.type, 'decoded.type')
+        return decoded
+    }
+    catch (e) {
+        if (e instanceof ActivepiecesError) {
+            throw e
+        }
+        throw new ActivepiecesError({
+            code: ErrorCode.INVALID_BEARER_TOKEN,
+            params: {
+                message: 'invalid access token or session expired',
+            },
+        })
+    }
 }
 
 async function assertUserSession(decoded: Principal | Principal): Promise<void> {
